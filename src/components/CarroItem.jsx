@@ -38,7 +38,14 @@ export default function CarroItem({ tortaId }) {
 
 				<div className="carrito-item-meta">
 					<span className="estado-badge estado-en-preparacion" style={{ padding: "6px 14px" }}>{item.categoria}</span>
-					<strong>${item.precio.toLocaleString("es-CL")}</strong>
+					<strong>
+						{item.descuento > 0 && item.precioOriginal > item.precio && (
+							<s style={{ fontWeight: 400, marginRight: "0.4rem", opacity: 0.7 }}>
+								${item.precioOriginal.toLocaleString("es-CL")}
+							</s>
+						)}
+						${item.precio.toLocaleString("es-CL")}
+					</strong>
 				</div>
 
 				<div className="carrito-item-actions">

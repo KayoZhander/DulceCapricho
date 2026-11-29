@@ -1,6 +1,5 @@
 import { createContext, useEffect, useReducer, useState } from "react";
 import PopupConfirmar from "../components/PopupConfirmar";
-import Torta from "../model/Torta.mjs";
 
 const initialState = {
 	items: [],
@@ -121,10 +120,9 @@ export function CarroProvider({ children }) {
 		if (!producto) return;
 
 		if (Number(producto.quantity ?? 1) <= 1) {
-			const torta = Torta.porId(Number(id));
 			confirmarAccion({
 				title: "Eliminar producto",
-				mensaje: torta ? `¿Eliminar '${torta.nombre}' del carro?` : "¿Eliminar este producto del carro?",
+				mensaje: `¿Eliminar '${producto.nombre}' del carro?`,
 				onConfirm: () => dispatch({ type: "ELIMINAR", payload: Number(id) }),
 			});
 			return;
@@ -134,10 +132,10 @@ export function CarroProvider({ children }) {
 	}
 
 	function quitarItem(id) {
-		const torta = Torta.porId(Number(id));
+		const producto = carro.items.find((item) => Number(item.id) === Number(id));
 		confirmarAccion({
 			title: "Eliminar producto",
-			mensaje: torta ? `¿Eliminar '${torta.nombre}' del carro?` : "¿Eliminar este producto del carro?",
+			mensaje: producto ? `¿Eliminar '${producto.nombre}' del carro?` : "¿Eliminar este producto del carro?",
 			onConfirm: () => dispatch({ type: "ELIMINAR", payload: Number(id) }),
 		});
 	}

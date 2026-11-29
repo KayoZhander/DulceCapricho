@@ -1,8 +1,9 @@
-import React, { useContext, useState } from "react";
+import React, { useCallback, useContext, useEffect, useState } from "react";
 import Torta from "../model/Torta.mjs";
 import TortaItem from "../components/TortaItem";
 import Titulo from "../components/Titulo";
 import PopupEditarTorta from "../components/PopupEditarTorta";
+import PopupDialogo from "../components/PopupDialogo";
 import { UsuarioContext } from "../contexts/AuthContext";
 import Usuario from "../model/Usuario.mjs";
 import "../styles/tortas.css";
@@ -13,34 +14,46 @@ function formularioBase() {
 		descripcion: "",
 		precio: 0,
 		imagen: "",
+		imagenArchivo: null,
+		quitarImagen: false,
 		categoria: Torta.Categoria.Frutales,
 	};
 }
 
 export default function Tortas() {
 	const { usuario } = useContext(UsuarioContext);
+	const [tortas, setTortas] = useState([]);
+	const [cargando, setCargando] = useState(true);
+	const [errorCarga, setErrorCarga] = useState("");
 	const [categoria, setCategoria] = useState("Todas");
 	const [editorOpen, setEditorOpen] = useState(false);
 	const [form, setForm] = useState(formularioBase());
 	const [errors, setErrors] = useState({});
+	const [guardando, setGuardando] = useState(false);
+	const [aviso, setAviso] = useState("");
 
-	Torta.cargarCatalogo();
+	// pide el catalogo al backend; lo usan la carga inicial y los items después de editar/eliminar
+	const recargar = useCallback(async () => {
+		try {
+			const lista = await Torta.cargarCatalogo();
+			setTortas([...lista]);
+			setErrorCarga("");
+		} catch (e) {
+			setErrorCarga(e.message);
+		} finally {
+			setCargando(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		recargar();
+	}, [recargar]);
 
 	const tortasFiltradas = categoria === "Todas"
-		? Torta.tortas
-		: Torta.tortas.filter(t => t.categoria === categoria);
+		? tortas
+		: tortas.filter(t => t.categoria === categoria);
 
 	const esAdmin = usuario && usuario.rol === Usuario.Rol.Admin;
-
-	function validarFormulario() {
-		const errores = {};
-		if (!String(form.nombre ?? "").trim()) errores.nombre = "El nombre es obligatorio.";
-		if (!String(form.descripcion ?? "").trim()) errores.descripcion = "La descripción es obligatoria.";
-		if (!String(form.imagen ?? "").trim()) errores.imagen = "La imagen es obligatoria.";
-		if (Number(form.precio ?? 0) <= 0) errores.precio = "El precio debe ser mayor a 0.";
-		if (!Torta.Categoria.listaCategorias.includes(form.categoria)) errores.categoria = "Selecciona una categoría válida.";
-		return errores;
-	}
 
 	function abrirCrearTorta() {
 		setForm(formularioBase());
@@ -54,25 +67,24 @@ export default function Tortas() {
 		setForm(formularioBase());
 	}
 
-	function guardarCambios() {
-		const erroresNuevos = validarFormulario();
+	async function guardarCambios() {
+		const erroresNuevos = Torta.validarFormulario(form);
 		setErrors(erroresNuevos);
 		if (Object.keys(erroresNuevos).length > 0)
 			return;
 
-		const datos = {
-			nombre: String(form.nombre ?? "").trim(),
-			descripcion: String(form.descripcion ?? "").trim(),
-			precio: Number(form.precio ?? 0),
-			imagen: String(form.imagen ?? "").trim(),
-			categoria: form.categoria,
-		};
-
-		const nuevaTorta = new Torta(datos);
-		nuevaTorta.agregar();
-		Torta.cargarCatalogo();
-		cerrarEditor();
-		window.location.reload();
+		setGuardando(true);
+		try {
+			const { errorImagen } = await Torta.guardarDesdeFormulario(null, form);
+			cerrarEditor();
+			await recargar();
+			if (errorImagen)
+				setAviso(`La torta se creó, pero la imagen no se pudo subir: ${errorImagen}`);
+		} catch (e) {
+			setAviso(e.message);
+		} finally {
+			setGuardando(false);
+		}
 	}
 
 	return (
@@ -117,12 +129,34 @@ export default function Tortas() {
 				)}
 			</div>
 
+			{cargando && (
+				<p style={{ color: "var(--cocoa-soft)" }}>Cargando catálogo…</p>
+			)}
+
+			{!cargando && errorCarga && (
+				<div style={{ display: "grid", gap: "12px", justifyItems: "start" }}>
+					<p style={{ color: "var(--danger)" }}>No se pudo cargar el catálogo: {errorCarga}</p>
+					<button
+						type="button"
+						className="btn"
+						style={{ padding: "8px 16px", borderRadius: "20px", cursor: "pointer" }}
+						onClick={() => { setCargando(true); recargar(); }}
+					>
+						Reintentar
+					</button>
+				</div>
+			)}
+
+			{!cargando && !errorCarga && tortasFiltradas.length === 0 && (
+				<p style={{ color: "var(--cocoa-soft)" }}>No hay tortas en esta categoría.</p>
+			)}
+
 			<section style={{
 				display: "grid",
 				gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
 				gap: "24px"
 			}}>
-				{tortasFiltradas.map(torta => <TortaItem torta={torta} key={torta.id} />)}
+				{tortasFiltradas.map(torta => <TortaItem torta={torta} key={torta.id} onCambio={recargar} />)}
 			</section>
 
 			<PopupEditarTorta
@@ -130,6 +164,7 @@ export default function Tortas() {
 				form={form}
 				errors={errors}
 				isNew={true}
+				guardando={guardando}
 				setForm={setForm}
 				setErrors={setErrors}
 				onClose={cerrarEditor}
@@ -137,6 +172,21 @@ export default function Tortas() {
 				onDelete={() => { }}
 				onReset={() => setForm(formularioBase())}
 			/>
+
+			<PopupDialogo
+				open={Boolean(aviso)}
+				title="No se pudo completar"
+				onClose={() => setAviso("")}
+			>
+				<p className="dialog-message">{aviso}</p>
+				<div className="dialog-actions">
+					<button
+						type="button"
+						className="btn btn-secondary dialog-button"
+						onClick={() => setAviso("")}
+					>Aceptar</button>
+				</div>
+			</PopupDialogo>
 		</div>
 	);
 }

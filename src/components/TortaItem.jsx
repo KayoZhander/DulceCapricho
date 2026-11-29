@@ -13,10 +13,13 @@ const formularioBase = (torta) => ({
 	descripcion: torta?.descripcion ?? "",
 	precio: torta?.precio ?? 0,
 	imagen: torta?.imagen ?? "",
+	imagenArchivo: null,
+	quitarImagen: false,
 	categoria: torta?.categoria ?? Torta.Categoria.Frutales,
 });
 
-export default function TortaItem({ torta }) {
+// onCambio: se llama después de guardar o eliminar para que la lista se vuelva a pedir al backend
+export default function TortaItem({ torta, onCambio }) {
 	if (!(torta instanceof Torta))
 		throw new Error("item no es de tipo 'torta'");
 
@@ -27,63 +30,70 @@ export default function TortaItem({ torta }) {
 	const [ocurrio, setOcurrioError] = useState(false);
 	const [eliminarAviso, setEliminarAviso] = useState(false);
 	const [editOpen, setEditOpen] = useState(false);
-	const [isNew, setIsNew] = useState(false);
 	const [form, setForm] = useState(formularioBase(torta));
 	const [errors, setErrors] = useState({});
+	const [guardando, setGuardando] = useState(false);
+	const [aviso, setAviso] = useState("");
 
-	function abrirEditor(nuevaTorta = false, tortaActual = torta) {
-		setIsNew(nuevaTorta);
-		setForm(formularioBase(tortaActual));
+	function abrirEditor() {
+		setForm(formularioBase(torta));
 		setErrors({});
 		setEditOpen(true);
 	}
 
 	function cerrarEditor() {
 		setEditOpen(false);
-		setIsNew(false);
 		setErrors({});
 		setForm(formularioBase(torta));
 	}
 
-	function validarFormulario() {
-		const errores = {};
-		if (!String(form.nombre ?? "").trim()) errores.nombre = "El nombre es obligatorio.";
-		if (!String(form.descripcion ?? "").trim()) errores.descripcion = "La descripción es obligatoria.";
-		if (!String(form.imagen ?? "").trim()) errores.imagen = "La imagen es obligatoria.";
-		if (Number(form.precio ?? 0) <= 0) errores.precio = "El precio debe ser mayor a 0.";
-		if (!Torta.Categoria.listaCategorias.includes(form.categoria)) errores.categoria = "Selecciona una categoría válida.";
-		return errores;
-	}
-
-	function guardarCambios() {
-		const erroresNuevos = validarFormulario();
+	async function guardarCambios() {
+		const erroresNuevos = Torta.validarFormulario(form);
 		setErrors(erroresNuevos);
 		if (Object.keys(erroresNuevos).length > 0)
 			return;
 
-		const datos = {
-			nombre: String(form.nombre ?? "").trim(),
-			descripcion: String(form.descripcion ?? "").trim(),
-			precio: Number(form.precio ?? 0),
-			imagen: String(form.imagen ?? "").trim(),
-			categoria: form.categoria,
-		};
-
-		if (isNew) {
-			const nuevaTorta = new Torta(datos);
-			nuevaTorta.agregar();
-		} else {
-			Torta.actualizarPorId(torta.id, datos);
+		setGuardando(true);
+		try {
+			const { errorImagen } = await Torta.guardarDesdeFormulario(torta, form);
+			cerrarEditor();
+			await onCambio?.();
+			if (errorImagen)
+				setAviso(`Los datos se guardaron, pero la imagen no se pudo actualizar: ${errorImagen}`);
+		} catch (e) {
+			setAviso(e.message);
+		} finally {
+			setGuardando(false);
 		}
-
-		Torta.cargarCatalogo();
-		cerrarEditor();
-		window.location.reload();
 	}
 
-	function agregarAlCarrito(tortaActual) {
+	async function eliminarTorta() {
+		setEliminarAviso(false);
+		setGuardando(true);
 		try {
-			agregarItem(tortaActual);
+			await torta.eliminar();
+			cerrarEditor();
+			await onCambio?.();
+		} catch (e) {
+			setAviso(e.message);
+		} finally {
+			setGuardando(false);
+		}
+	}
+
+	function agregarAlCarrito() {
+		try {
+			// al carro va el precio ya con la promoción vigente; se guarda el original para mostrarlo tachado
+			agregarItem({
+				id: torta.id,
+				nombre: torta.nombre,
+				descripcion: torta.descripcion,
+				categoria: torta.categoria,
+				imagen: torta.imagen,
+				precio: torta.precioFinal,
+				precioOriginal: torta.precio,
+				descuento: torta.descuento,
+			});
 			setAgregado(true);
 		} catch {
 			setOcurrioError(true);
@@ -92,6 +102,7 @@ export default function TortaItem({ torta }) {
 
 	const esAdmin = usuario && usuario.rol === Usuario.Rol.Admin;
 	const botonTexto = esAdmin ? "Editar producto" : "Añadir al Carrito";
+	const tieneDescuento = torta.descuento > 0;
 
 	return (<>
 		<article key={torta.id} className="pedido-card" style={{ display: "flex", flexDirection: "column" }}>
@@ -109,10 +120,20 @@ export default function TortaItem({ torta }) {
 					style={{ width: "100%", height: "100%", objectFit: "cover" }}
 				/>
 			</div>
-			<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-				<span className="estado-badge estado-en-preparacion">{torta.categoria}</span>
-				<span style={{ fontFamily: "Fraunces, serif", fontWeight: "700", color: "var(--wine)", fontSize: "1.2rem" }}>
-					${torta.precio.toLocaleString("es-CL")}
+			<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", gap: "8px" }}>
+				<span style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+					<span className="estado-badge estado-en-preparacion">{torta.categoria}</span>
+					{tieneDescuento && (
+						<span className="estado-badge estado-confirmado">-{torta.descuento}%</span>
+					)}
+				</span>
+				<span style={{ fontFamily: "Fraunces, serif", fontWeight: "700", color: "var(--wine)", fontSize: "1.2rem", textAlign: "right" }}>
+					{tieneDescuento && (
+						<s style={{ color: "var(--cocoa-soft)", fontSize: "0.85rem", fontWeight: 400, marginRight: "0.4rem" }}>
+							${torta.precio.toLocaleString("es-CL")}
+						</s>
+					)}
+					${torta.precioFinal.toLocaleString("es-CL")}
 				</span>
 			</div>
 			<h2 style={{ fontFamily: "Fraunces, serif", color: "var(--wine)", fontSize: "1.25rem", marginBottom: "8px" }}>
@@ -123,7 +144,7 @@ export default function TortaItem({ torta }) {
 			</p>
 			<button
 				className="btn-agregar"
-				onClick={() => esAdmin ? abrirEditor(false, torta) : agregarAlCarrito(torta)}
+				onClick={() => esAdmin ? abrirEditor() : agregarAlCarrito()}
 			>{botonTexto}</button>
 		</article>
 
@@ -131,13 +152,14 @@ export default function TortaItem({ torta }) {
 			open={editOpen}
 			form={form}
 			errors={errors}
-			isNew={isNew}
+			isNew={false}
+			guardando={guardando}
 			setForm={setForm}
 			setErrors={setErrors}
 			onClose={cerrarEditor}
 			onSave={guardarCambios}
 			onDelete={() => setEliminarAviso(true)}
-			onReset={() => setForm(formularioBase(isNew ? null : torta))}
+			onReset={() => setForm(formularioBase(torta))}
 		/>
 
 		<PopupConfirmar
@@ -145,12 +167,7 @@ export default function TortaItem({ torta }) {
 			title="Eliminar producto"
 			mensaje={`¿Eliminar '${torta.nombre}' del catálogo?`}
 			confirmText="Eliminar"
-			onConfirm={() => {
-				torta.eliminar();
-				setEliminarAviso(false);
-				cerrarEditor();
-				window.location.reload();
-			}}
+			onConfirm={eliminarTorta}
 			onCancel={() => setEliminarAviso(false)}
 			onClose={() => setEliminarAviso(false)}
 		/>
@@ -185,6 +202,20 @@ export default function TortaItem({ torta }) {
 					type="button"
 					className="btn btn-secondary dialog-button"
 					onClick={() => setOcurrioError(false)}
+				>Aceptar</button>
+			</div>
+		</PopupDialogo>
+		<PopupDialogo
+			open={Boolean(aviso)}
+			title="No se pudo completar"
+			onClose={() => setAviso("")}
+		>
+			<p className="dialog-message">{aviso}</p>
+			<div className="dialog-actions">
+				<button
+					type="button"
+					className="btn btn-secondary dialog-button"
+					onClick={() => setAviso("")}
 				>Aceptar</button>
 			</div>
 		</PopupDialogo>
