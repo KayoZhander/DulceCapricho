@@ -1,96 +1,77 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { UsuarioContext } from "../contexts/AuthContext";
-import Pedido from "../model/Pedido.mjs";
+import { obtenerPedidosBackend } from "../services/pedidoApi";
+import PedidoItem from "../components/PedidoItem";
 import Titulo from "../components/Titulo";
 import Boton from "../components/Botones";
-import PedidoItem from "../components/PedidoItem";
-import { formatearFecha } from "../utils/formato.mjs";
-import PopupDialogo from "../components/PopupDialogo";
 import "../styles/tortas.css";
-
-const TODOS = "todos";
 
 export default function Pedidos() {
 	const navigate = useNavigate();
 	const location = useLocation();
 	const { usuario } = useContext(UsuarioContext);
 
-	const [filtro, setFiltro] = useState(TODOS);
-	const [confirmado, setConfirmado] = useState(() => location.state?.pedidoConfirmado ?? null);
+	const [pedidos, setPedidos] = useState([]);
+	const [cargando, setCargando] = useState(true);
+	const [error, setError] = useState(null);
 
+	const pedidoConfirmado = location.state?.pedidoConfirmado;
 
 	useEffect(() => {
-		if (location.state?.pedidoConfirmado)
-			navigate(location.pathname, { replace: true, state: null });
-	}, [location.state, location.pathname, navigate]);
+		let activo = true;
 
-	const pedidos = useMemo(() => (
-		Pedido.deUsuario(usuario)
-			.sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0))
-	), [usuario]);
+		async function cargarPedidos() {
+			setCargando(true);
+			setError(null);
+			try {
+				const usuarioId = usuario?.id ? Number(usuario.id) : 1;
+				const lista = await obtenerPedidosBackend(usuarioId);
+				if (activo) {
+					setPedidos(Array.isArray(lista) ? lista : []);
+				}
+			} catch (err) {
+				console.error("Error al cargar pedidos desde backend:", err);
+				if (activo) {
+					setError("No se pudieron cargar los pedidos desde el servidor.");
+				}
+			} finally {
+				if (activo) setCargando(false);
+			}
+		}
 
-	const filtrados = filtro === TODOS
-		? pedidos
-		: pedidos.filter(p => (p.estado || Pedido.Estado.Pendiente) === filtro);
+		cargarPedidos();
+		return () => { activo = false; };
+	}, [usuario]);
 
-	return (<>
-		<div className="page-padding">
-			<Titulo
-				titulo="Tus pedidos"
-				subtitulo={usuario
-					? "Historial de tus compras en Dulce Capricho."
-					: "Pedidos hechos en este navegador. Inicia sesión para ver los asociados a tu cuenta."}
-			/>
+	return (
+		<div className="page-padding container">
+			<Titulo titulo="Mis pedidos" subtitulo="Revisa el estado y detalle de tus compras." />
 
-			<section className="pedidos-toolbar">
-				<div className="toolbar-group">
-					<label htmlFor="filtro-estado">Filtrar por estado</label>
-					<select id="filtro-estado" value={filtro} onChange={e => setFiltro(e.target.value)}>
-						<option value={TODOS}>Todos</option>
-						{Pedido.Estado.lista.map(([valor, { etiqueta }]) => (
-							<option key={valor} value={valor}>{etiqueta}</option>
-						))}
-					</select>
+			{pedidoConfirmado && (
+				<div className="info-pago" style={{ marginBottom: "1.5rem" }}>
+					<p><strong>¡Pedido #{pedidoConfirmado.id} confirmado con éxito!</strong></p>
 				</div>
-			</section>
-
-			<section className="pedidos-lista" aria-live="polite">
-				{filtrados.length ? (
-					filtrados.map(pedido => <PedidoItem key={pedido.id} pedido={pedido} />)
-				) : (
-					<div className="empty-state">
-						{pedidos.length ? (
-							<p>No tienes pedidos con ese estado.</p>
-						) : (<>
-							<p style={{ marginBottom: "1rem" }}>Aún no tienes pedidos.</p>
-							<Boton onClick={() => navigate("/tortas")}>Ver tortas</Boton>
-						</>)}
-					</div>
-				)}
-			</section>
-		</div>
-
-		<PopupDialogo
-			open={confirmado !== null}
-			onClose={() => setConfirmado(null)}
-			title="¡Pedido confirmado!"
-		>
-			{confirmado && (
-				<p className="dialog-message">
-					Gracias por tu compra, {confirmado.cliente}.<br />
-					Pedido #{confirmado.id} · {confirmado.tipoEntrega}<br />
-					Fecha programada: {formatearFecha(confirmado.fechaEntrega)} ({confirmado.horaEntrega})<br /><br />
-					{confirmado.metodoPago === Pedido.MetodoPago.Transferencia
-						? "Por favor, realiza la transferencia con los datos proporcionados para validar tu pedido."
-						: "Pago aprobado exitosamente mediante Webpay."}
-				</p>
 			)}
-			<div className="dialog-actions">
-				<button type="button" className="btn dialog-button" onClick={() => setConfirmado(null)}>
-					Entendido
-				</button>
-			</div>
-		</PopupDialogo>
-	</>);
+
+			{cargando ? (
+				<p>Cargando pedidos...</p>
+			) : error ? (
+				<div className="empty-state">
+					<p role="alert" style={{ color: "var(--danger)" }}>{error}</p>
+				</div>
+			) : !pedidos.length ? (
+				<div className="empty-state">
+					<p className="vacio-mensaje">Aún no tienes pedidos registrados.</p>
+					<Boton onClick={() => navigate("/tortas")}>Ver tortas</Boton>
+				</div>
+			) : (
+				<div className="pedidos-lista">
+					{pedidos.map(pedido => (
+						<PedidoItem key={pedido.id} pedido={pedido} />
+					))}
+				</div>
+			)}
+		</div>
+	);
 }

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { CarroContext } from "../contexts/CarroContext";
 import { UsuarioContext } from "../contexts/AuthContext";
 import Pedido from "../model/Pedido.mjs";
+import { crearPedidoBackend } from "../services/pedidoApi";
 import Titulo from "../components/Titulo";
 import Boton from "../components/Botones";
 import "../styles/tortas.css";
@@ -14,7 +15,6 @@ const HORARIOS = [
 	"15:00 - 18:00",
 	"19:00 - 20:00"
 ];
-
 
 function fechaHoy() {
 	const hoy = new Date();
@@ -45,6 +45,7 @@ export default function Checkout() {
 
 	const [datos, setDatos] = useState(() => datosIniciales(usuario));
 	const [errorPago, setErrorPago] = useState(null);
+	const [enviando, setEnviando] = useState(false);
 
 	const esDespacho = datos.tipoEntrega === "despacho";
 	const esTransferencia = datos.metodoPago === Pedido.MetodoPago.Transferencia;
@@ -54,29 +55,47 @@ export default function Checkout() {
 		setDatos(previos => ({ ...previos, [name]: value }));
 	}
 
-	function confirmarPedido(e) {
+	async function confirmarPedido(e) {
 		e.preventDefault();
-		if (!carro.items.length) return;
+		if (!carro.items.length || enviando) return;
+
+		setEnviando(true);
+		setErrorPago(null);
+
+		// Payload exacto que espera CrearPedidoRequest.java en Spring Boot
+		const payloadBackend = {
+			usuarioId: Number(usuario?.id ?? 1),
+			direccionEntrega: esDespacho
+				? datos.direccion.trim()
+				: "Retiro en tienda",
+			observaciones: `Cliente: ${datos.nombre.trim()} | Tel: ${datos.telefono.trim()} | Fecha: ${datos.fechaEntrega} (${datos.horaEntrega}) | Pago: ${datos.metodoPago}`
+		};
 
 		try {
-			const pedido = Pedido.crear({
+			const pedidoBackend = await crearPedidoBackend(payloadBackend);
+			console.log("Pedido guardado en Spring Boot:", pedidoBackend);
+
+			// Guarda también en el estado local para compatibilidad visual inmediata
+			const pedidoLocal = Pedido.crear({
 				cliente: datos.nombre.trim(),
 				correo: datos.correo.trim(),
 				telefono: datos.telefono.trim(),
 				tipoEntrega: esDespacho ? Pedido.TipoEntrega.Despacho : Pedido.TipoEntrega.Retiro,
-				direccion: datos.direccion.trim(),
+				direccion: payloadBackend.direccionEntrega,
 				fechaEntrega: datos.fechaEntrega,
 				horaEntrega: datos.horaEntrega,
 				metodoPago: datos.metodoPago,
 				items: carro.items,
-				usuarioId: usuario?.id ?? null
+				usuarioId: payloadBackend.usuarioId
 			});
 
 			limpiarCarrito();
-			navigate("/pedidos", { state: { pedidoConfirmado: pedido } });
+			navigate("/pedidos", { state: { pedidoConfirmado: pedidoBackend || pedidoLocal } });
 		} catch (error) {
-			console.error("no se pudo crear el pedido", error);
-			setErrorPago("No pudimos registrar tu pedido. Inténtalo nuevamente.");
+			console.error("Error al crear el pedido en el backend:", error);
+			setErrorPago(`No se pudo registrar en el servidor: ${error.message}`);
+		} finally {
+			setEnviando(false);
 		}
 	}
 
@@ -199,8 +218,8 @@ export default function Checkout() {
 							<p role="alert" style={{ color: "var(--danger)", marginBottom: "1rem" }}>{errorPago}</p>
 						)}
 
-						<Boton type="submit" style={{ width: "100%", padding: "1rem" }}>
-							Simular pago y confirmar pedido
+						<Boton type="submit" disabled={enviando} style={{ width: "100%", padding: "1rem" }}>
+							{enviando ? "Registrando pedido..." : "Simular pago y confirmar pedido"}
 						</Boton>
 					</form>
 
