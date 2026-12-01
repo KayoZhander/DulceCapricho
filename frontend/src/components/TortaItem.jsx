@@ -17,6 +17,9 @@ const formularioBase = (torta) => ({
 });
 
 export default function TortaItem({ torta }) {
+	// console.log(torta);
+	// if (torta instanceof Object)
+	// 	torta = new Torta(torta);
 	if (!(torta instanceof Torta))
 		throw new Error("item no es de tipo 'torta'");
 

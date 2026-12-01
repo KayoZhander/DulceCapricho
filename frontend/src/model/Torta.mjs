@@ -84,6 +84,8 @@ export default class Torta {
 		categoria,
 		imagen = ""
 	}) {
+		if (imagen == null)
+			imagen = "";
 		if (typeof id === "string")
 			id = Number(id);
 		if (typeof precio === "string")

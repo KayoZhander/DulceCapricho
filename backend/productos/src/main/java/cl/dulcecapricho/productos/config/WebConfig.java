@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 public class WebConfig implements WebMvcConfigurer {
 	private final ImagenService imagenes;
 
-	@Value("${app.cors.origins:http://localhost:5173}")
+	@Value("*")
 	private String[] origenesPermitidos;
 
 	/** Permite que el front (Vite) llame a la API desde otro puerto. */

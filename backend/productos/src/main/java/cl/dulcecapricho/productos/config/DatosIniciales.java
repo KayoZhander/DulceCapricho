@@ -23,19 +23,23 @@ public class DatosIniciales implements ApplicationRunner {
 			return;
 
 		productos.save(producto("Torta Blueberry", Categoria.Frutales, 15000,
-			"Deliciosa torta con relleno de arándanos frescos y crema suave de la casa."));
+			"Deliciosa torta con relleno de arándanos frescos y crema suave de la casa.",
+			"/images/torta-blueberry.png"));
 		productos.save(producto("Torta Bizcocho Café", Categoria.Especiales, 18000,
-			"Esponjoso bizcocho de café artesanal con suave crema estilo tiramisú."));
+			"Esponjoso bizcocho de café artesanal con suave crema estilo tiramisú.",
+			"/images/bizcocho-cafe.webp"));
 		productos.save(producto("Mini Pastel Capricho", Categoria.Individuales, 8000,
-			"Ideal para regalar o disfrutar un capricho personal en cualquier momento."));
+			"Ideal para regalar o disfrutar un capricho personal en cualquier momento.",
+			"/images/capricho.webp"));
 	}
 
-	private Producto producto(String nombre, Categoria categoria, int precio, String descripcion) {
+	private Producto producto(String nombre, Categoria categoria, int precio, String descripcion, String imagen) {
 		Producto p = new Producto();
 		p.setNombre(nombre);
 		p.setCategoria(categoria);
 		p.setPrecio(precio);
 		p.setDescripcion(descripcion);
+		p.setImagen(imagen);
 		return p;
 	}
 }

@@ -11,10 +11,17 @@ services:
       - dulcecapricho-mysql-data:/var/lib/mysql
       - ./sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -proot --silent"]
+      test:
+        - CMD-SHELL
+        - >-
+          mysqladmin ping -h 127.0.0.1 -uroot -proot --silent &&
+          mysql -h 127.0.0.1 -uroot -proot -Nse "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME='dulcecapricho_usuario'" | grep -q dulcecapricho_usuario &&
+          mysql -h 127.0.0.1 -uroot -proot -Nse "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME='dulcecapricho_productos'" | grep -q dulcecapricho_productos &&
+          mysql -h 127.0.0.1 -uroot -proot -Nse "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME='dulcecapricho_pedidos'" | grep -q dulcecapricho_pedidos
+      start_period: 20s
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
 
   productos:
     build:

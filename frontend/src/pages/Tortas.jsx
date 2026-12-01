@@ -23,14 +23,22 @@ export default function Tortas() {
 	const [editorOpen, setEditorOpen] = useState(false);
 	const [form, setForm] = useState(formularioBase());
 	const [errors, setErrors] = useState({});
+	const [tortas, setTortas] = useState([]);
+	const [cargando, setCargando] = useState(true);
+	const [errorCarga, setErrorCarga] = useState("");
 
 	useEffect(() => {
-		Torta.cargarCatalogo().catch(() => {});
+		let activo = true;
+		Torta.cargarCatalogo()
+			.then(lista => { if (activo) setTortas([...lista]); })
+			.catch(err => { if (activo) setErrorCarga(err.message || "No se pudo cargar el catálogo."); })
+			.finally(() => { if (activo) setCargando(false); });
+		return () => { activo = false; };
 	}, []);
 
 	const tortasFiltradas = categoria === "Todas"
-		? Torta.tortas
-		: Torta.tortas.filter(t => t.categoria === categoria);
+		? tortas
+		: tortas.filter(t => t.categoria === categoria);
 
 	const esAdmin = usuario && usuario.rol === Usuario.Rol.Admin;
 
@@ -118,6 +126,13 @@ export default function Tortas() {
 					</button>
 				)}
 			</div>
+
+			{cargando && <p>Cargando catálogo...</p>}
+			{errorCarga && (
+				<p role="alert" style={{ color: "var(--wine)" }}>
+					No se pudo conectar con el servidor de productos ({errorCarga}). Revisa que esté corriendo en el puerto 8082.
+				</p>
+			)}
 
 			<section style={{
 				display: "grid",
